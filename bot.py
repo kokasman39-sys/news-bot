@@ -1,8 +1,15 @@
 import os
+import re
 import time
+import subprocess
 import feedparser
 import trafilatura
 import requests
+import numpy as np
+import scipy.io.wavfile
+import torch
+import uroman as ur
+from transformers import VitsModel, AutoTokenizer
 from google import genai
 
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -19,12 +26,10 @@ RSS_FEEDS = {
 
 CHINA_KEYWORDS = ["china", "chinese", "pla", "plan", "plaaf", "beijing", "prc", "xi jinping"]
 TOPIC_KEYWORDS = [
-    # ھەربىي
     "military", "pla", "plaaf", "army", "navy", "air force", "rocket force",
     "weapon", "missile", "hypersonic", "nuclear", "aircraft carrier", "fujian",
     "destroyer", "submarine", "warship", "fighter", "stealth", "j-20", "j-35", "j-36",
     "bomber", "drone", "uav", "satellite", "drill", "exercise", "defense", "defence",
-    # سىياسەت، دىپلوماتىيە، ئىقتىساد
     "policy", "diplomacy", "diplomatic", "foreign", "summit", "treaty", "alliance",
     "economy", "economic", "trade", "tariff", "sanction", "export", "import",
     "gdp", "yuan", "pboc", "semiconductor", "chip", "technology", "ai", "manufacturing",
@@ -39,6 +44,72 @@ MODELS = [
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 HISTORY_FILE = "sent_urls.txt"
+
+tts_model = None
+tts_tokenizer = None
+uroman_conv = None
+
+
+def load_tts():
+    global tts_model, tts_tokenizer, uroman_conv
+    if tts_model is None:
+        print("Loading Uyghur TTS model...")
+        tts_tokenizer = AutoTokenizer.from_pretrained("facebook/mms-tts-uig")
+        tts_model = VitsModel.from_pretrained("facebook/mms-tts-uig")
+        uroman_conv = ur.Uroman()
+
+
+def clean_text_for_tts(text):
+    text = re.sub(r"https?://\S+", "", text)
+    text = text.replace("\n", ". ")
+    text = re.sub(r"[^\u0600-\u06FFa-zA-Z0-9\s.,،؛!؟\-]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:900]
+
+
+def send_telegram_voice(text):
+    try:
+        clean_text = clean_text_for_tts(text)
+        if len(clean_text) < 10:
+            return
+
+        load_tts()
+        roman_text = uroman_conv.romanize_string(clean_text, lcode="uig")
+        if not roman_text.strip():
+            return
+
+        inputs = tts_tokenizer(roman_text, return_tensors="pt")
+        with torch.no_grad():
+            output = tts_model(**inputs).waveform
+
+        waveform = output.squeeze().cpu().numpy()
+        waveform_int16 = np.int16(np.clip(waveform, -1.0, 1.0) * 32767)
+        scipy.io.wavfile.write("voice.wav", rate=tts_model.config.sampling_rate, data=waveform_int16)
+
+        ogg_ok = subprocess.run(
+            ["ffmpeg", "-y", "-i", "voice.wav", "-c:a", "libopus", "-b:a", "32k", "voice.ogg"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+
+        if ogg_ok and os.path.exists("voice.ogg"):
+            with open("voice.ogg", "rb") as f:
+                requests.post(
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendVoice",
+                    data={"chat_id": TELEGRAM_CHAT_ID},
+                    files={"voice": f},
+                    timeout=60,
+                )
+        else:
+            with open("voice.wav", "rb") as f:
+                requests.post(
+                    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendAudio",
+                    data={"chat_id": TELEGRAM_CHAT_ID, "title": "ئاۋازلىق خەۋەر"},
+                    files={"audio": f},
+                    timeout=60,
+                )
+    except Exception as e:
+        print(f"TTS error: {e}")
 
 
 def load_sent_urls():
@@ -147,6 +218,7 @@ def main():
 
                 msg = f"{result}\n\n🔗 مەنبە ({source_name}): {link}"
                 if send_telegram_message(msg):
+                    send_telegram_voice(result)
                     sent_urls.append(link)
                     sent_set.add(link)
                     sent_count += 1
