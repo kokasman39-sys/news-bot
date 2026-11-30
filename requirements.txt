@@ -2,3 +2,8 @@ feedparser
 trafilatura
 google-genai
 requests
+transformers
+torch
+scipy
+numpy
+uroman
