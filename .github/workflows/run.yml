@@ -1,39 +1,13 @@
-name: Run News Bot
-
-on:
-  schedule:
-    - cron: '0 * * * *'
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  run-bot:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Run bot
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python bot.py
-
-      - name: Save sent URLs
-        run: |
-          git config user.name "News Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add sent_urls.txt
-          git diff --staged --quiet || git commit -m "Update sent URLs"
-          git push
+0s
+Run git config user.name "News Bot"
+[main b6fedb3] Update sent URLs
+ 1 file changed, 3 insertions(+)
+To https://github.com/kokasman39-sys/news-bot
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs to 'https://github.com/kokasman39-sys/news-bot'
+hint: Updates were rejected because the remote contains work that you do not
+hint: have locally. This is usually caused by another repository pushing to
+hint: the same ref. If you want to integrate the remote changes, use
+hint: 'git pull' before pushing again.
+hint: See the 'Note about fast-forwards' in 'git push --help' for details.
+Error: Process completed with exit code 1.
