@@ -15,6 +15,12 @@ RSS_FEEDS = {
     "France 24": "https://www.france24.com/en/rss",
 }
 
+MODELS = [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+]
+
 client = genai.Client(api_key=GEMINI_API_KEY)
 HISTORY_FILE = "sent_urls.txt"
 
@@ -41,6 +47,8 @@ def send_telegram_message(text):
     )
     if resp.status_code != 200:
         print("Telegram error:", resp.text)
+        return False
+    return True
 
 
 def analyze_and_summarize(source_name, title, article_text):
@@ -55,11 +63,20 @@ def analyze_and_summarize(source_name, title, article_text):
 خەۋەر تېكىستى:
 {article_text[:8000]}
 """
-    response = client.models.generate_content(
-        model="gemini-4-hydrogen",
-        contents=prompt,
-    )
-    return response.text
+    last_error = None
+    for model_name in MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            if response.text:
+                return response.text
+        except Exception as e:
+            print(f"Model {model_name} failed: {e}")
+            last_error = e
+            time.sleep(2)
+    raise last_error
 
 
 def main():
@@ -82,9 +99,9 @@ def main():
             try:
                 result = analyze_and_summarize(source_name, entry.get("title", ""), article_text)
                 msg = f"{result}\n\n🔗 مەنبە ({source_name}): {link}"
-                send_telegram_message(msg)
-                sent_urls.append(link)
-                sent_set.add(link)
+                if send_telegram_message(msg):
+                    sent_urls.append(link)
+                    sent_set.add(link)
                 time.sleep(4)
             except Exception as e:
                 print(f"Error processing {link}: {e}")
